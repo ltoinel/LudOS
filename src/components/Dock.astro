@@ -1,24 +1,149 @@
 ---
-// macOS-style dock: shortcuts (help palette, the AI agent), the window controls
-// and the "fork me" source link as icon tiles, centered at the bottom,
-// with hover magnification and a tooltip label. The three buttons keep their own
-// ids/scripts — they are just restyled as `.dock-item`s and laid out as direct
-// siblings here so the neighbour-magnification CSS can reach them.
+// macOS-style dock: the apps (Files, Terminal, TextEdit, the AI Assistant), the
+// help palette, the display controls and the "fork me" source link
+// as colored icon tiles, then — past a separator — the Trash, as on a Mac.
+// The tiles grow with the pointer's proximity (magnification), a dot marks the
+// apps with an open window, and a launched app's tile bounces. The buttons with
+// their own ids/scripts are just restyled as `.dock-item`s, laid out as direct
+// siblings here.
+import AppButton from './AppButton.astro';
 import NewShellButton from './NewShellButton.astro';
 import ThemeToggle from './ThemeToggle.astro';
 import WallpaperButton from './WallpaperButton.astro';
 import FullscreenButton from './FullscreenButton.astro';
 import ForkButton from './ForkButton.astro';
 import HelpButton from './HelpButton.astro';
-import AskAiButton from './AskAiButton.astro';
 ---
 
 <nav class="dock font-mono" aria-label="Dock">
+  <AppButton
+    command="files"
+    icon="files"
+    label="Files"
+    ariaLabel="Open the file manager (files)"
+    tint="tint-files"
+    running=".files-win:not(.closed)"
+  />
   <NewShellButton />
+  <AppButton
+    command="textedit"
+    icon="textedit"
+    label="TextEdit"
+    ariaLabel="Open the text editor (textedit)"
+    tint="tint-textedit"
+    running=".textedit-win:not(.closed)"
+  />
   <HelpButton />
-  <AskAiButton />
+  <AppButton
+    command="assistant"
+    icon="ai"
+    label="Assistant"
+    ariaLabel="Open the AI assistant (assistant)"
+    tint="tint-ai"
+    running=".assistant-win:not(.closed)"
+  />
   <ThemeToggle />
   <WallpaperButton />
   <FullscreenButton />
   <ForkButton />
+  <span class="dock-sep" aria-hidden="true"></span>
+  <AppButton
+    command="files"
+    args={['trash']}
+    icon="trash"
+    label="Trash"
+    ariaLabel="Open the Trash (files trash)"
+    tint="tint-trash"
+  />
 </nav>
+
+<script>
+  import { launchApp, listDir, onFsChange, onShellReady } from '../lib/terminal';
+
+  const dock = document.querySelector<HTMLElement>('.dock');
+  const items = [...document.querySelectorAll<HTMLElement>('.dock .dock-item')];
+
+  /** The bounce a Mac dock gives an app it is opening. */
+  const bounce = (item: HTMLElement): void => {
+    item.classList.remove('launching');
+    void item.offsetWidth; // restart the animation
+    item.classList.add('launching');
+  };
+  items.forEach((item) =>
+    item.addEventListener('animationend', () => item.classList.remove('launching')),
+  );
+
+  // App tiles launch their command headlessly.
+  document.querySelectorAll<HTMLElement>('.dock-app').forEach((tile) => {
+    tile.addEventListener('click', () => {
+      const args = JSON.parse(tile.dataset.args || '[]') as string[];
+      if (launchApp(tile.dataset.command || '', args)) bounce(tile);
+    });
+  });
+  document.getElementById('new-shell')?.addEventListener('click', (e) => {
+    bounce(e.currentTarget as HTMLElement);
+  });
+
+  // Running dots: a tile is "running" while a window it owns is open.
+  const terminalOpen = (): boolean =>
+    [...document.querySelectorAll('.ssh-win')].some(
+      (w) =>
+        !w.classList.contains('closed') &&
+        !w.classList.contains('app-win') &&
+        !w.classList.contains('iframe-win'),
+    );
+  const syncRunning = (): void => {
+    document.getElementById('new-shell')?.classList.toggle('running', terminalOpen());
+    document.querySelectorAll<HTMLElement>('.dock-app[data-running]').forEach((tile) => {
+      tile.classList.toggle('running', Boolean(document.querySelector(tile.dataset.running || '')));
+    });
+  };
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      syncRunning();
+    });
+  }).observe(document.body, { childList: true, subtree: true, attributeFilter: ['class'] });
+  syncRunning();
+
+  // Trash state: full while its folder holds something. The location is the
+  // freedesktop.org one the `files` command uses (root/bin/files.md).
+  const trashTile = document.querySelector<HTMLElement>('.dock-app.tint-trash');
+  const syncTrash = (): void => {
+    const count = listDir('~/.local/share/Trash/files')?.length ?? 0;
+    trashTile?.classList.toggle('full', count > 0);
+    trashTile?.setAttribute(
+      'aria-label',
+      count ? `Open the Trash (${count} item${count === 1 ? '' : 's'})` : 'Open the Trash (empty)',
+    );
+  };
+  onShellReady(() => {
+    syncTrash();
+    onFsChange(syncTrash);
+  });
+
+  // Magnification: each tile grows with the pointer's proximity, as on macOS.
+  // Skipped for touch and reduced motion (the CSS hover lift stays).
+  const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (dock && fine && !still) {
+    const RANGE = 110; // px of influence around the pointer
+    const MAX = 0.55; // extra scale at the pointer
+    dock.addEventListener('pointermove', (e) => {
+      for (const item of items) {
+        const r = item.getBoundingClientRect();
+        const distance = Math.abs(e.clientX - (r.left + r.width / 2));
+        const scale = 1 + MAX * Math.max(0, 1 - distance / RANGE) ** 2;
+        item.style.setProperty('--s', scale.toFixed(3));
+      }
+      dock.classList.add('magnify');
+    });
+    dock.addEventListener('pointerleave', () => {
+      dock.classList.remove('magnify');
+      for (const item of items) item.style.removeProperty('--s');
+    });
+  }
+</script>

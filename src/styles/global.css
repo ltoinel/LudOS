@@ -386,20 +386,15 @@ html[data-theme='red'] {
 }
 
 /* ============================================================================
-   INTERACTIVE SHELL — draggable / resizable SSH window
+   INTERACTIVE SHELL — draggable / resizable terminal window
    ========================================================================== */
 
-/* The terminal needs JS: hidden by default, revealed once the `js` flag is set. */
-.needs-js {
+/* The terminal and the dock tiles that drive it need JS: hidden without it. */
+html:not(.js) .needs-js {
   display: none;
 }
-.js .ssh-win {
+.ssh-win {
   display: flex;
-}
-.js #new-shell,
-.js #fullscreen-toggle,
-.js #wallpaper-toggle {
-  display: inline-flex;
 }
 
 /* ---------- Unsplash wallpaper layer (dock `wall` button) ---------- */
@@ -448,100 +443,333 @@ html.wp .fx-matrix {
   text-shadow: var(--glow);
 }
 
+/* ---------- Menu bar ---------- */
+/* A thin frosted bar across the top, as on a Mac: the system menu, the name
+   of the app in front, the clock. Only with JS (it drives the desktop), and
+   `--menubar-h` lets the windows and the corner widgets make room for it. */
+html.js {
+  --menubar-h: 1.75rem;
+}
+.menubar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 9000;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: var(--menubar-h);
+  padding: 0 0.6rem;
+  color: #f3f4f6;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', var(--font-mono), sans-serif;
+  font-size: 0.8rem;
+  background: rgba(20, 22, 26, 0.55);
+  backdrop-filter: blur(24px) saturate(1.8);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  user-select: none;
+}
+.menubar-menu {
+  position: relative;
+}
+.menubar-item {
+  padding: 0.1rem 0.55rem;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.menubar-system {
+  font-weight: 700;
+}
+.menubar-item:hover,
+.menubar-item[aria-expanded='true'] {
+  background: rgba(255, 255, 255, 0.18);
+}
+.menubar-app {
+  font-weight: 600;
+}
+.menubar-clock {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.menubar-popup {
+  position: absolute;
+  top: calc(100% + 0.3rem);
+  left: 0;
+  min-width: 13rem;
+  padding: 0.3rem;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 9px;
+  background: rgba(38, 40, 46, 0.92);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.7);
+}
+.menubar-popup[hidden] {
+  display: none;
+}
+.menubar-popup [role='menuitem'] {
+  padding: 0.22rem 0.6rem;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.menubar-popup [role='menuitem']:hover,
+.menubar-popup [role='menuitem']:focus-visible {
+  background: #2f7cf6;
+  outline: none;
+}
+.menubar-popup hr {
+  margin: 0.25rem 0.4rem;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+/* Desktop notification (`notify` in windows.ts): top right, under the bar. */
+.desk-toast {
+  position: fixed;
+  top: calc(var(--menubar-h, 0px) + 0.7rem);
+  right: 0.8rem;
+  z-index: 9100;
+  max-width: min(22rem, calc(100vw - 1.6rem));
+  padding: 0.55rem 0.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: rgba(38, 40, 46, 0.92);
+  backdrop-filter: blur(20px);
+  color: #f3f4f6;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.7);
+  transition: opacity 0.4s;
+}
+.desk-toast.gone {
+  opacity: 0;
+}
+
 /* ---------- macOS-style dock ---------- */
-/* The window controls as a centered, translucent bottom dock of icon tiles. */
+/* A frosted-glass shelf of rounded, colored app tiles centered at the bottom:
+   the tiles grow with the pointer's proximity (`--s`, set by Dock.astro), a
+   dot marks the apps with an open window, a separator sets the Trash apart. */
 .dock {
   position: fixed;
   left: 50%;
-  bottom: clamp(0.5rem, 2.4vh, 1.3rem);
+  bottom: clamp(0.4rem, 1.4vh, 0.8rem);
   transform: translateX(-50%);
   z-index: 9000;
   display: flex;
   align-items: flex-end;
-  gap: 0.3rem;
-  padding: 0.35rem 0.5rem;
-  border: 1px solid var(--border-bright);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--bg-elev) 72%, transparent);
-  backdrop-filter: blur(10px) saturate(1.3);
+  gap: 0.5rem;
+  /* The shelf keeps its height: magnified tiles rise above it, as on a Mac. */
+  box-sizing: content-box;
+  height: 3.25rem;
+  padding: 0.42rem 0.55rem 0.6rem;
+  max-width: calc(100vw - 1rem);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 1.45rem;
+  /* Glass: a light veil over the blurred, saturated backdrop. */
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.1));
+  backdrop-filter: blur(28px) saturate(1.8);
+  -webkit-backdrop-filter: blur(28px) saturate(1.8);
   box-shadow:
-    0 0 0 1px var(--bg),
-    0 18px 40px -18px rgba(0, 0, 0, 0.85);
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 0 0 1px rgba(0, 0, 0, 0.25),
+    0 22px 50px -16px rgba(0, 0, 0, 0.75);
 }
 
 .dock-item {
+  --tile: 3.25rem;
+  --tint: linear-gradient(180deg, #4b5563, #1f2937);
   position: relative;
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  color: var(--fg);
-  background: color-mix(in srgb, var(--bg) 55%, transparent);
-  transform-origin: bottom center;
+  width: calc(var(--tile) * var(--s, 1));
+  height: calc(var(--tile) * var(--s, 1));
+  padding: 0;
+  border: 0;
+  /* The macOS "squircle": rounded at about 22% of the side. */
+  border-radius: 22.5%;
+  color: #fff;
+  /* A soft top sheen over the app color, like a lit glossy tile. */
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 46%), var(--tint);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.28),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.22),
+    0 1px 1px rgba(0, 0, 0, 0.3),
+    0 5px 10px -2px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
   transition:
-    transform 0.18s cubic-bezier(0.2, 0.85, 0.3, 1.3),
-    color 0.15s,
-    border-color 0.15s,
-    box-shadow 0.15s;
+    width 0.16s ease-out,
+    height 0.16s ease-out,
+    transform 0.16s ease-out,
+    filter 0.15s;
+}
+/* While the pointer sweeps the dock, sizes follow it without lag. */
+.dock.magnify .dock-item {
+  transition: filter 0.15s;
 }
 .dock-item svg {
-  width: 1.2rem;
-  height: 1.2rem;
+  width: 66%;
+  height: 66%;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.3));
 }
-.dock-item:hover,
+.dock-item:active {
+  filter: brightness(0.7);
+}
 .dock-item:focus-visible {
-  color: var(--green);
-  border-color: var(--green);
-  box-shadow: var(--glow);
-  transform: translateY(-0.5rem) scale(1.32);
-  outline: none;
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 2px;
 }
-/* The signature dock bulge: lift the immediate neighbours a touch too. */
-.dock-item:hover + .dock-item,
-.dock-item:has(+ .dock-item:hover) {
-  transform: translateY(-0.18rem) scale(1.14);
+/* Touch / no magnification: a small lift says "this is the one". */
+.dock:not(.magnify) .dock-item:hover {
+  transform: translateY(-0.25rem);
+}
+
+/* App colors — fixed like real app icons, whatever the CRT theme. */
+.tint-files {
+  --tint: linear-gradient(180deg, #5fc1ff, #1670e6);
+}
+.tint-terminal {
+  --tint: linear-gradient(180deg, #34383d, #08090a);
+  color: #4af08f;
+}
+.tint-textedit {
+  --tint: linear-gradient(180deg, #9db2cf, #5d7396);
+}
+.tint-help {
+  --tint: linear-gradient(180deg, #b39dff, #6a4de0);
+}
+.tint-ai {
+  --tint: linear-gradient(135deg, #ff7eb3, #8f5bff 55%, #3fa9ff);
+}
+.tint-theme {
+  --tint: linear-gradient(180deg, #ffc061, #f07b14);
+}
+.tint-wall {
+  --tint: linear-gradient(180deg, #58c8ff, #1fa58c);
+}
+.tint-full {
+  --tint: linear-gradient(180deg, #8d96a5, #454e5d);
+}
+.tint-fork {
+  --tint: linear-gradient(180deg, #3b4350, #161b22);
+}
+.tint-trash {
+  --tint: linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.12));
+  color: #f3f4f6;
+}
+
+/* The Trash shows crumpled paper instead of its lid once it holds something. */
+.dock-item .trash-paper,
+.dock-item.full .trash-lid {
+  display: none;
+}
+.dock-item.full .trash-paper {
+  display: inline;
+}
+
+/* Running indicator: the little dot under an open app. */
+.dock-item.running::after {
+  content: '';
+  position: absolute;
+  bottom: -0.42rem;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+/* The Trash sits apart, as on a Mac. */
+.dock-sep {
+  align-self: stretch;
+  width: 1px;
+  margin: 0.25rem 0.1rem;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* The bounce of an app being launched. */
+.dock-item.launching {
+  animation: dock-bounce 0.7s ease-out;
+}
+@keyframes dock-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-0.9rem);
+  }
+  55% {
+    transform: translateY(0);
+  }
+  75% {
+    transform: translateY(-0.35rem);
+  }
 }
 
 /* Tooltip label above the tile (the app name in a real dock). */
 .dock-label {
   position: absolute;
-  bottom: calc(100% + 0.5rem);
+  bottom: calc(100% + 0.8rem);
   left: 50%;
-  padding: 0.08rem 0.45rem;
-  border: 1px solid var(--border-bright);
-  border-radius: 6px;
-  background: var(--bg-elev);
-  color: var(--fg);
-  font-size: 0.62rem;
+  padding: 0.2rem 0.65rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  background: rgba(38, 40, 46, 0.9);
+  box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(12px);
+  color: #f3f4f6;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', var(--font-mono), sans-serif;
+  font-size: 0.78rem;
+  font-weight: 500;
   line-height: 1.5;
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  transform: translateX(-50%) translateY(4px);
-  transition:
-    opacity 0.15s,
-    transform 0.15s;
+  transform: translateX(-50%);
+  transition: opacity 0.12s;
 }
 .dock-item:hover .dock-label,
 .dock-item:focus-visible .dock-label {
   opacity: 1;
-  transform: translateX(-50%) translateY(0);
+}
+
+/* A narrow phone: smaller tiles so the whole dock fits. */
+@media (max-width: 640px) {
+  .dock {
+    gap: 0.28rem;
+    height: min(2.15rem, calc((100vw - 5rem) / 12));
+    padding: 0.3rem 0.4rem 0.45rem;
+    border-radius: 1.1rem;
+  }
+  .dock-item {
+    /* Twelve tiles must fit across the screen. */
+    --tile: min(2.15rem, calc((100vw - 5rem) / 12));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dock-item,
-  .dock-label {
-    transition:
-      color 0.15s,
-      border-color 0.15s;
+  .dock-item {
+    transition: filter 0.15s;
   }
-  .dock-item:hover,
-  .dock-item:focus-visible,
-  .dock-item:hover + .dock-item,
-  .dock-item:has(+ .dock-item:hover) {
+  .dock-item.launching {
+    animation: none;
+  }
+  .dock:not(.magnify) .dock-item:hover {
     transform: none;
   }
 }
@@ -615,7 +843,7 @@ html:not(.js) .ssh-win {
   z-index: 40;
 }
 .ssh-win.maximized {
-  inset: 12px;
+  inset: calc(var(--menubar-h, 0px) + 8px) 12px 12px;
   width: auto;
   height: auto;
   transform: none;
@@ -681,13 +909,6 @@ html:not(.js) .ssh-win {
   align-items: center;
   gap: 0.4rem;
   white-space: nowrap;
-}
-.ssh-led {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--green);
-  box-shadow: var(--glow);
 }
 
 /* The body takes the focus while a command runs (so Ctrl+C reaches it): no
@@ -866,6 +1087,16 @@ html:not(.js) .ssh-win {
   border: 0;
   background: #fff; /* most pages assume a white canvas */
 }
+/* Desktop application windows (`ctx.window`: files, textedit…): the app lays
+   out its own UI edge to edge, so the body neither pads nor scrolls itself. */
+.app-win .app-body {
+  padding: 0;
+  overflow: hidden;
+  cursor: default;
+  display: flex;
+  flex-direction: column;
+}
+
 /* The title-bar "open in a tab" link reuses the status slot. */
 .iframe-open {
   color: var(--cyan);
@@ -882,12 +1113,12 @@ html:not(.js) .ssh-win {
 
 @media (max-width: 640px) {
   .ssh-win {
-    top: 0;
+    top: var(--menubar-h, 0px);
     left: 0;
     transform: none;
     width: 100vw;
-    height: 100svh;
-    max-height: 100svh;
+    height: calc(100svh - var(--menubar-h, 0px));
+    max-height: calc(100svh - var(--menubar-h, 0px));
     border-radius: 0;
     resize: none;
   }

@@ -1,5 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { createVfs, vdir, type VDir, type VNode, type StorageLike } from '../src/lib/vfs.ts';
+import {
+  compactRemoved,
+  createVfs,
+  vdir,
+  type FsOp,
+  type VDir,
+  type VNode,
+  type StorageLike,
+} from '../src/lib/vfs.ts';
 
 const file = (content: string): VNode => ({ type: 'file', content });
 
@@ -303,5 +311,78 @@ describe('a journal shared by several shell windows', () => {
     expect(reloaded.readPath('from-first.txt').content).toBe('1');
     expect(reloaded.readPath('from-second.txt').content).toBe('2');
     expect(reloaded.nodeAt('/home/guest/later')?.type).toBe('dir');
+  });
+});
+
+describe('bus sync between windows', () => {
+  const tree = (): VDir =>
+    vdir({ home: vdir({ guest: vdir({ 'a.txt': { type: 'file', content: 'a' } }) }) });
+
+  it('mirrors one instance’s mutations in the others sharing the bus', () => {
+    const bus = new EventTarget();
+    const first = createVfs({ root: tree(), home: '/home/guest', storage: null, bus });
+    const second = createVfs({ root: tree(), home: '/home/guest', storage: null, bus });
+    expect(first.mutate('write', 'b.txt', { content: 'hello' })).toBeNull();
+    expect(first.mutate('rm', 'a.txt', {})).toBeNull();
+    expect(second.readPath('b.txt').content).toBe('hello');
+    expect(second.nodeAt('/home/guest/a.txt')).toBeUndefined();
+  });
+
+  it('announces each change once, with the op', () => {
+    const bus = new EventTarget();
+    const vfs = createVfs({ root: tree(), home: '/home/guest', storage: null, bus });
+    const seen: string[] = [];
+    bus.addEventListener('fs', (e) => seen.push((e as CustomEvent).detail.op.op));
+    vfs.mutate('mkdir', 'docs', {});
+    vfs.mutate('mkdir', 'docs', {}); // already exists: an error, no event
+    expect(seen).toEqual(['mkdir']);
+  });
+
+  it('leaves instances without a bus isolated', () => {
+    const lone = createVfs({ root: tree(), home: '/home/guest', storage: null });
+    const other = createVfs({ root: tree(), home: '/home/guest', storage: null });
+    lone.mutate('touch', 'new.txt', {});
+    expect(other.nodeAt('/home/guest/new.txt')).toBeUndefined();
+  });
+});
+
+describe('journal compaction', () => {
+  const memory = (): StorageLike & { data: Record<string, string> } => {
+    const data: Record<string, string> = {};
+    return { data, getItem: (k) => data[k] ?? null, setItem: (k, v) => void (data[k] = v) };
+  };
+  const tree = (): VDir => vdir({ home: vdir({ guest: vdir() }) });
+  const journal = (store: { data: Record<string, string> }): FsOp[] =>
+    JSON.parse(store.data['ltsh.fs'] || '[]');
+
+  it('forgets a file once it is removed', () => {
+    const store = memory();
+    const vfs = createVfs({ root: tree(), home: '/home/guest', storage: store });
+    vfs.mutate('write', 'big.txt', { content: 'x'.repeat(1000) });
+    vfs.mutate('rm', 'big.txt', {});
+    expect(journal(store)).toEqual([{ op: 'rm', path: '/home/guest/big.txt' }]);
+  });
+
+  it('forgets a whole removed tree but keeps the parents `mkdir -p` made', () => {
+    const store = memory();
+    const vfs = createVfs({ root: tree(), home: '/home/guest', storage: store });
+    vfs.mutate('mkdir', 'a/b/c', { p: true });
+    vfs.mutate('write', 'a/b/c/f.txt', { content: 'data' });
+    vfs.mutate('touch', 'a/keep.txt', {});
+    vfs.mutate('rm', 'a/b', { r: true });
+    expect(journal(store).some((o) => o.path.startsWith('/home/guest/a/b/'))).toBe(false);
+
+    // A fresh boot replays the compacted journal to the same tree.
+    const again = createVfs({ root: tree(), home: '/home/guest', storage: store });
+    expect(again.nodeAt('/home/guest/a/keep.txt')?.type).toBe('file');
+    expect(again.nodeAt('/home/guest/a/b')).toBeUndefined();
+  });
+
+  it('leaves sibling paths with a common prefix alone', () => {
+    const ops: FsOp[] = [
+      { op: 'write', path: '/h/note', content: '1' },
+      { op: 'write', path: '/h/notes.txt', content: '2' },
+    ];
+    expect(compactRemoved(ops, '/h/note')).toEqual([ops[1]]);
   });
 });

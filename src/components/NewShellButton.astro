@@ -1,15 +1,15 @@
 ---
-import { Icon } from 'astro-icon/components';
+import DockIcon from './DockIcon.astro';
 ---
 
 <button
   id="new-shell"
   type="button"
-  aria-label="Open a new shell window"
-  class="dock-item needs-js"
+  aria-label="Open a new terminal window"
+  class="dock-item needs-js tint-terminal"
 >
-  <Icon name="lucide:plus" />
-  <span class="dock-label">shell</span>
+  <DockIcon name="terminal" />
+  <span class="dock-label">Terminal</span>
 </button>
 
 <script>

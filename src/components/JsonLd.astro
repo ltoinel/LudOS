@@ -8,12 +8,17 @@
  *     `mainEntity` / `about` is the Person (Google's profile-page markup)
  *   - `BreadcrumbList` — Home › <page>, only on sub-pages (when `breadcrumb` set),
  *     mirroring the visible breadcrumb of those pages
+ *   - `WebApplication` — the browser tool a command page runs (when `app` set),
+ *     the page's `mainEntity`, free and authored by the Person
+ *   - `FAQPage` — added to the page's type when it carries a FAQ (`faq` set),
+ *     its `mainEntity` being the `Question`s
  * On the 404 (`notFound`), only `Person` and `WebSite` are emitted.
  *
  * Self-contained: it reads the central `site.config.ts`, so identity changes in
  * one place propagate to the structured data.
  */
 import { site, sameAs } from '../site.config.ts';
+import type { Faq } from '../lib/content';
 
 interface Props {
   /** The page `<title>` — used as the WebPage/ProfilePage `name`. */
@@ -24,8 +29,12 @@ interface Props {
   dateModified?: string | null;
   /** Error page (404): emit the identity only — no WebPage / ProfilePage. */
   notFound?: boolean;
+  /** The browser tool this page runs (command pages with a `seo_title`). */
+  app?: { name: string; description: string };
+  /** The page's question/answer pairs (a FAQ document). */
+  faq?: Faq[];
 }
-const { title, breadcrumb, dateModified, notFound = false } = Astro.props;
+const { title, breadcrumb, dateModified, notFound = false, app, faq } = Astro.props;
 
 const PERSON_ID = `${site.url}/#person`;
 const WEBSITE_ID = `${site.url}/#website`;
@@ -68,8 +77,10 @@ const website = {
 
 // The current document: a `ProfilePage` on the home (Google's person-profile
 // markup, mainEntity → Person), a plain `WebPage` on sub-pages.
+const APP_ID = `${here}#app`;
+const isFaq = Boolean(faq?.length);
 const webpage = {
-  '@type': isHome ? 'ProfilePage' : 'WebPage',
+  '@type': isHome ? 'ProfilePage' : isFaq ? ['WebPage', 'FAQPage'] : 'WebPage',
   '@id': `${here}#webpage`,
   url: here,
   name: title,
@@ -79,11 +90,39 @@ const webpage = {
   ...(isHome
     ? { mainEntity: { '@id': PERSON_ID } }
     : { about: { '@id': PERSON_ID }, breadcrumb: { '@id': `${here}#breadcrumb` } }),
+  ...(app ? { mainEntity: { '@id': APP_ID } } : {}),
+  ...(isFaq
+    ? {
+        mainEntity: faq!.map((f) => ({
+          '@type': 'Question',
+          name: f.question,
+          acceptedAnswer: { '@type': 'Answer', text: f.answer },
+        })),
+      }
+    : {}),
   ...(dateModified ? { dateModified } : {}),
 };
 
 // A 404 describes no page: only the site identity is emitted there.
 const graph: object[] = notFound ? [person, website] : [person, website, webpage];
+
+// A tool that runs in the browser: free, nothing to install, made by the Person.
+if (app && !notFound) {
+  graph.push({
+    '@type': 'WebApplication',
+    '@id': APP_ID,
+    name: app.name,
+    description: app.description,
+    url: here,
+    applicationCategory: 'UtilitiesApplication',
+    operatingSystem: 'Any',
+    browserRequirements: 'Requires JavaScript',
+    isAccessibleForFree: true,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' },
+    author: { '@id': PERSON_ID },
+    isPartOf: { '@id': WEBSITE_ID },
+  });
+}
 
 if (breadcrumb && !notFound) {
   graph.push({

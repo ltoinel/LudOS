@@ -1,6 +1,8 @@
 # About
 
-A lifelong technology enthusiast, I design and evolve complex fullstack architectures. Day to day, I explore and bring innovation to life as an Architect at **Capgemini**.
+I'm **Ludovic Toinel**, a fullstack architect at **Capgemini** and the author of the tech blog [Geeek.org](https://www.geeek.org).
+
+A lifelong technology enthusiast, I design and evolve complex fullstack architectures. Day to day, I explore and bring innovation to life as an Architect at Capgemini.
 
 The rest of the time, I live my passion as a 360° *maker*:
 
@@ -10,4 +12,4 @@ The rest of the time, I live my passion as a 360° *maker*:
 
 And when it's really time to unplug from the screens, I make music.
 
-> 🖥️ **Tip:** `cat projects.md` to explore my projects.
+> 🖥️ **Tip:** `cat projects.md` to explore my projects, `cat faq.md` for quick answers.

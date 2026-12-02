@@ -1,0 +1,35 @@
+---
+// Dock tile launching a desktop app (a `root/bin` command that opens its own
+// window, e.g. `files`, `textedit`) headlessly — no terminal involved. A dot
+// under the tile shows while one of the app's windows is open (`running`, a
+// CSS selector matched by Dock.astro).
+import DockIcon from './DockIcon.astro';
+
+interface Props {
+  /** Command to launch, then its arguments. */
+  command: string;
+  args?: string[];
+  /** Dock icon (see DockIcon.astro) and the tooltip label. */
+  icon: 'files' | 'textedit' | 'trash' | 'ai';
+  label: string;
+  /** Accessible name. */
+  ariaLabel: string;
+  /** Tile color class (see the dock rules in global.css). */
+  tint: string;
+  /** Selector of this app's open windows — drives the running dot. */
+  running?: string;
+}
+const { command, args = [], icon, label, ariaLabel, tint, running } = Astro.props;
+---
+
+<button
+  type="button"
+  class:list={['dock-item', 'dock-app', 'needs-js', tint]}
+  aria-label={ariaLabel}
+  data-command={command}
+  data-args={JSON.stringify(args)}
+  data-running={running}
+>
+  <DockIcon name={icon} />
+  <span class="dock-label">{label}</span>
+</button>

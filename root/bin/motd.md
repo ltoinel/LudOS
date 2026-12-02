@@ -2,7 +2,6 @@
 name: motd
 desc: message of the day (welcome banner)
 agent: network
-index: false
 man: |
   # MOTD(1)
 
@@ -15,8 +14,8 @@ man: |
   ## DESCRIPTION
   Shows the welcome banner: the Lud'OS logo drawn by the asciiart command,
   the release, a systemd-style boot sequence, the last-login date and a
-  random quote or joke from the fortune command. This is what the
-  connection plays (see boot).
+  random quote or joke from the fortune command. This is what a newly
+  opened terminal shows (see boot).
 
   ## EXAMPLES
   motd
@@ -27,7 +26,7 @@ js: |
   const E = ctx.escape;
 
   // Logo, drawn by the asciiart command, with the release underneath (a
-  // blank line first, to set it apart from the SSH handshake).
+  // blank line first, so it doesn't stick to the window's top edge).
   ctx.line('');
   await ctx.exec('asciiart', ['-s', 'small', "Lud'OS"]);
   if (ctx.cfg.version) ctx.sysLine(`version ${ctx.cfg.version}`);
@@ -40,7 +39,7 @@ js: |
     );
   const steps = [
     `${ctx.commands.length} commands mounted on /bin`,
-    'Encrypted LTS link established',
+    'Local session started on tty1',
     'CRT theme calibrated · glow nominal',
     'Coffee: brewing ☕',
   ];
@@ -51,7 +50,7 @@ js: |
   ctx.line('');
 
   // Last login: persisted in localStorage → we show the PREVIOUS session (like a
-  // real `last login`), then record the current one.
+  // real local `Last login: … on tty1`), then record the current one.
   const LL_KEY = 'ltsh.lastlogin';
   let prev = null;
   try {
@@ -64,27 +63,12 @@ js: |
       dateStyle: 'medium',
       timeStyle: 'short',
     });
-    const from = prev.ip ? ` from ${E(prev.ip)}` : '';
-    ctx.append(`<div class="ln comment">Last login: ${E(when)}${from}</div>`);
+    ctx.append(`<div class="ln comment">Last login: ${E(when)} on tty1</div>`);
   } else {
-    ctx.append('<div class="ln comment">First connection — welcome. 👋</div>');
+    ctx.append('<div class="ln comment">First login — welcome. 👋</div>');
   }
-  // Record the current session. The date is set right away; the real IP is fetched
-  // in the background (fire-and-forget) and patched in for next time.
   try {
-    localStorage.setItem(LL_KEY, JSON.stringify({ date: Date.now(), ip: null }));
-    fetch('https://api64.ipify.org?format=json', { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((d) => {
-        const cur = JSON.parse(localStorage.getItem(LL_KEY) || 'null');
-        if (cur && d && d.ip) {
-          cur.ip = d.ip;
-          localStorage.setItem(LL_KEY, JSON.stringify(cur));
-        }
-      })
-      .catch(() => {
-        /* offline / blocked: keep the date without an IP */
-      });
+    localStorage.setItem(LL_KEY, JSON.stringify({ date: Date.now() }));
   } catch {
     /* localStorage unavailable */
   }

@@ -2,7 +2,6 @@
 name: ls
 desc: list directory contents
 agent: read
-index: false
 man: |
   # LS(1)
 

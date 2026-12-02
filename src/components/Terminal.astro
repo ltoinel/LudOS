@@ -34,7 +34,7 @@ interface Props {
    * real, visible text (what search engines index, and the first paint); the
    * shell keeps it on boot instead of running the command again.
    */
-  prerender?: { command: string; html: string };
+  prerender?: { command: string; html: string; updated?: string | null };
 }
 const { prerender } = Astro.props;
 
@@ -70,8 +70,7 @@ const promptLine = prerender
         style="background:var(--green)"
         aria-label="Maximize / restore"></button>
     </span>
-    <span class="ssh-title">ssh — {site.shell.user}: ~</span>
-    <span class="ssh-status"><span class="ssh-led"></span> connected</span>
+    <span class="ssh-title">{site.shell.user}@{siteHost}: ~</span>
   </header>
 
   <div class="ssh-body" id="ssh-body" role="log" aria-live="polite" tabindex="-1">
@@ -81,6 +80,13 @@ const promptLine = prerender
           <div data-prerendered>
             <div class="ln" set:html={promptLine} />
             <article class="man-page ssh-out" set:html={prerender.html} />
+            {/* Visible freshness, like a man page footer: answer engines weigh the
+                date a page shows, not only the one in its structured data. */}
+            {prerender.updated && (
+              <p class="ln comment">
+                Last updated: <time datetime={prerender.updated}>{prerender.updated}</time>
+              </p>
+            )}
           </div>
         )
       }

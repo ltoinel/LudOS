@@ -13,8 +13,8 @@ the interactivity is a hand-written shell engine. Two themes (CRT green with a
 Matrix rain background, and amber monochrome), self-hosted fonts (VT323 +
 IBM Plex Mono), CRT effects (scanlines, grain, vignette, glow).
 
-The home page is a single, draggable/resizable terminal window that simulates an
-SSH session; visitors type commands to explore content. Deep links
+The home page is a single, draggable/resizable terminal window that simulates a
+local shell session; visitors type commands to explore content. Deep links
 (`/[command]`) render one static page per command for SEO: its manual is
 pre-rendered at build time inside the terminal window (visible on first paint,
 kept by the shell on boot), and the command's `demo` then runs below it.
@@ -90,27 +90,27 @@ iterating (e.g. `npm test`) and the full sweep before finishing.
 
 ## Where things live
 
-| Area                               | Path                                                 |
-| ---------------------------------- | ---------------------------------------------------- |
-| Identity / SEO / shell config      | `src/site.config.ts` (+ `.example.ts` template)      |
-| Home page (terminal)               | `src/pages/index.astro`                              |
-| Per-command static pages           | `src/pages/[command].astro`                          |
-| Generated endpoints                | `src/pages/{sitemap.xml,sw.js,shell-*.json}.ts`      |
-| `<head>` / SEO / fonts / SW        | `src/layouts/Layout.astro`                           |
-| UI components                      | `src/components/*.astro`                             |
-| Shell session (I/O, prompt, `ctx`) | `src/lib/terminal.ts`                                |
-| `ctx` API contract (typed)         | `src/lib/shell-ctx.ts`                               |
-| Pipelines / redirections / capture | `src/lib/executor.ts`                                |
-| Virtual filesystem                 | `src/lib/vfs.ts`                                     |
-| Local LLM (only WebLLM loader)     | `src/lib/llm.ts`                                     |
-| Build-time content walker          | `src/lib/content.ts`                                 |
-| Command parsing / validation       | `src/lib/commands.ts`, `src/lib/shell-parse.ts`      |
-| `msg` email relay (Node)           | `server/msg.ts` (pure logic), `server/msg-server.ts` |
-| Deployment (nginx, systemd)        | `deploy/*.template` → `npm run deploy:config`        |
-| Themes                             | `src/lib/themes.ts`, `src/styles/global.css`         |
-| Fake filesystem (content)          | `root/` (`bin/`, `home/guest/`, `etc/`, `var/`, …)   |
-| Static assets                      | `public/` (icons, fonts, OG image)                   |
-| Tests                              | `tests/*.test.ts` (Vitest)                           |
+| Area                               | Path                                                                   |
+| ---------------------------------- | ---------------------------------------------------------------------- |
+| Identity / SEO / shell config      | `src/site.config.ts` (+ `.example.ts` template)                        |
+| Home page (terminal)               | `src/pages/index.astro`                                                |
+| Per-command static pages           | `src/pages/[command].astro`                                            |
+| Generated endpoints                | `src/pages/{sitemap.xml,llms*.txt,[command].md,sw.js,shell-*.json}.ts` |
+| `<head>` / SEO / fonts / SW        | `src/layouts/Layout.astro`                                             |
+| UI components                      | `src/components/*.astro`                                               |
+| Shell session (I/O, prompt, `ctx`) | `src/lib/terminal.ts`                                                  |
+| `ctx` API contract (typed)         | `src/lib/shell-ctx.ts`                                                 |
+| Pipelines / redirections / capture | `src/lib/executor.ts`                                                  |
+| Virtual filesystem                 | `src/lib/vfs.ts`                                                       |
+| Local LLM (only WebLLM loader)     | `src/lib/llm.ts`                                                       |
+| Build-time content walker          | `src/lib/content.ts`                                                   |
+| Command parsing / validation       | `src/lib/commands.ts`, `src/lib/shell-parse.ts`                        |
+| `msg` email relay (Node)           | `server/msg.ts` (pure logic), `server/msg-server.ts`                   |
+| Deployment (nginx, systemd)        | `deploy/*.template` → `npm run deploy:config`                          |
+| Themes                             | `src/lib/themes.ts`, `src/styles/global.css`                           |
+| Fake filesystem (content)          | `root/` (`bin/`, `home/guest/`, `etc/`, `var/`, …)                     |
+| Static assets                      | `public/` (icons, fonts, OG image)                                     |
+| Tests                              | `tests/*.test.ts` (Vitest)                                             |
 
 ## Conventions
 
@@ -120,8 +120,8 @@ iterating (e.g. `npm test`) and the full sweep before finishing.
 - **TypeScript**: strict (`astro/tsconfigs/strict`). Keep it typed; avoid `any`.
 - **Astro components**: scoped `<style>` blocks; use the CSS custom properties
   from `global.css` (`--fg`, `--green`, `--bg-bar`, `--glow`, …) so both themes
-  work. Icons come from [astro-icon](https://www.astroicon.dev/) with the
-  `lucide` set (e.g. `<Icon name="lucide:github" />`).
+  work. Icons are inline SVG (no icon library): the dock's glyphs live in
+  `src/components/DockIcon.astro`.
 - **Comments** explain the _why_, in English, at the density of the surrounding
   code. Match existing style rather than introducing your own.
 
@@ -138,6 +138,7 @@ alias: dt # optional, comma/space-separated
 page: false # optional: no /<name> landing page (control / needs args / side effect)
 index: false # optional: landing page kept out of search engines (thin content)
 demo: date # optional: run on the landing page instead of the manual (%HOST% / %URL%)
+seo_title: Current date # optional: search title; also marks a tool (schema.org WebApplication)
 man: | # optional manual page (shown by `man`)
   ...
 js: | # optional; omit for a static command
@@ -149,6 +150,9 @@ js: | # optional; omit for a static command
   read-only, local command; `network` for a read-only one that contacts a third
   party; `no` for anything that changes state, is interactive, endless, heavy
   or purely visual. When in doubt, `no`.
+- **`seo_title`** is for tools people actually search for (password, qr, dig…):
+  besides the page `<title>`, it makes the landing page describe the command
+  as a free schema.org `WebApplication` (structured data, see `JsonLd.astro`).
 - **Static** command (no `js`): the markdown body is printed as-is.
 - **Dynamic** command: the `js` runs with a `ctx` helper object — its typed
   contract is `src/lib/shell-ctx.ts` (keep it and the README in sync when you

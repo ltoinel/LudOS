@@ -1,17 +1,17 @@
 ---
 // Dock tile running `help` in the active shell: a clickable command palette for
 // visitors who would rather click than type.
-import { Icon } from 'astro-icon/components';
+import DockIcon from './DockIcon.astro';
 ---
 
 <button
   id="dock-help"
   type="button"
   aria-label="Show every command (help)"
-  class="dock-item needs-js"
+  class="dock-item needs-js tint-help"
 >
-  <Icon name="lucide:circle-help" />
-  <span class="dock-label">help</span>
+  <DockIcon name="help" />
+  <span class="dock-label">Help</span>
 </button>
 
 <script>

@@ -1,18 +1,18 @@
 ---
-import { Icon } from 'astro-icon/components';
+import DockIcon from './DockIcon.astro';
 ---
 
 <button
   id="fullscreen-toggle"
   type="button"
   aria-label="Toggle fullscreen"
-  class="dock-item needs-js"
+  class="dock-item needs-js tint-full"
 >
-  <Icon name="lucide:maximize" class="[html.fs_&]:hidden" />
-  <Icon name="lucide:minimize" class="hidden [html.fs_&]:inline" />
+  <DockIcon name="fullscreen" class="[html.fs_&]:hidden" />
+  <DockIcon name="fullscreen-exit" class="hidden [html.fs_&]:inline" />
   <span class="dock-label">
-    <span class="[html.fs_&]:hidden">full</span>
-    <span class="hidden [html.fs_&]:inline">exit</span>
+    <span class="[html.fs_&]:hidden">Full Screen</span>
+    <span class="hidden [html.fs_&]:inline">Exit Full Screen</span>
   </span>
 </button>
 

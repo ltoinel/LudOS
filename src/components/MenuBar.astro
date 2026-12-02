@@ -1,0 +1,125 @@
+---
+// The desktop's menu bar, as on a Mac: the system menu (about, the apps, the
+// source code), the name of the app whose window is in front, and the clock.
+// The system name is the release name of the project, not a site setting.
+import { site } from '../site.config.ts';
+---
+
+<header class="menubar needs-js" aria-label="Menu bar">
+  <div class="menubar-menu">
+    <button
+      type="button"
+      class="menubar-item menubar-system"
+      id="menubar-system"
+      aria-haspopup="menu"
+      aria-expanded="false"
+      aria-controls="menubar-popup"
+    >
+      Lud'OS
+    </button>
+    <div class="menubar-popup" id="menubar-popup" role="menu" hidden>
+      <button type="button" role="menuitem" data-menu="about">About {site.name}</button>
+      <hr />
+      <button type="button" role="menuitem" data-menu="files">Files</button>
+      <button type="button" role="menuitem" data-menu="terminal">New Terminal</button>
+      <button type="button" role="menuitem" data-menu="textedit">TextEdit</button>
+      <button type="button" role="menuitem" data-menu="assistant">Assistant</button>
+      <hr />
+      <button type="button" role="menuitem" data-menu="help">Help</button>
+      {
+        site.sourceUrl && (
+          <a role="menuitem" href={site.sourceUrl} target="_blank" rel="noopener">
+            Source code…
+          </a>
+        )
+      }
+    </div>
+  </div>
+  <span class="menubar-app" id="menubar-app">Terminal</span>
+  <time class="menubar-clock" id="menubar-clock"></time>
+</header>
+
+<script>
+  import { launchApp, runCommandLine, spawnTerminal } from '../lib/terminal';
+
+  const system = document.getElementById('menubar-system');
+  const popup = document.getElementById('menubar-popup');
+  const appName = document.getElementById('menubar-app');
+  const clock = document.getElementById('menubar-clock') as HTMLTimeElement | null;
+
+  // ---- system menu ----
+  const setOpen = (open: boolean): void => {
+    if (!system || !popup) return;
+    popup.hidden = !open;
+    system.setAttribute('aria-expanded', String(open));
+  };
+  system?.addEventListener('click', () => setOpen(Boolean(popup?.hidden)));
+  document.addEventListener('pointerdown', (e) => {
+    if (!(e.target as HTMLElement).closest('.menubar-menu')) setOpen(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setOpen(false);
+  });
+  popup?.addEventListener('click', (e) => {
+    const item = (e.target as HTMLElement).closest<HTMLElement>('[role="menuitem"]');
+    if (!item) return;
+    const action = item.dataset.menu;
+    if (action === 'about') launchApp('textedit', ['--read-only', '~/about.md']);
+    else if (action === 'files') launchApp('files');
+    else if (action === 'textedit') launchApp('textedit');
+    else if (action === 'assistant') launchApp('assistant');
+    else if (action === 'terminal') spawnTerminal();
+    else if (action === 'help') runCommandLine('help');
+    setOpen(false);
+  });
+
+  // ---- active app: the window in front names the bar ----
+  const nameOf = (win: HTMLElement): string => {
+    if (win.classList.contains('textedit-win')) return 'TextEdit';
+    if (win.classList.contains('files-win')) return 'Files';
+    if (win.classList.contains('assistant-win')) return 'Assistant';
+    if (win.classList.contains('iframe-win')) return 'Browser';
+    if (win.classList.contains('app-win')) return win.getAttribute('aria-label') || 'App';
+    return 'Terminal';
+  };
+  const syncApp = (): void => {
+    if (!appName) return;
+    const open = [...document.querySelectorAll<HTMLElement>('.ssh-win')].filter(
+      (w) => !w.classList.contains('closed') && !w.classList.contains('minimized'),
+    );
+    const front = open.sort((a, b) => Number(b.style.zIndex || 0) - Number(a.style.zIndex || 0))[0];
+    appName.textContent = front ? nameOf(front) : 'Desktop';
+  };
+  let queued = false;
+  const scheduleSync = (): void => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      syncApp();
+    });
+  };
+  // Windows open, close, minimize and come to the front by class / style changes.
+  new MutationObserver(scheduleSync).observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ['class', 'style'],
+  });
+  syncApp();
+
+  // ---- clock ----
+  const tick = (): void => {
+    if (!clock) return;
+    const now = new Date();
+    clock.dateTime = now.toISOString();
+    clock.textContent = now.toLocaleString('en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+  tick();
+  setInterval(tick, 15_000);
+</script>

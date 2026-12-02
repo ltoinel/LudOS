@@ -40,6 +40,25 @@ export const nextCascadeOffset = (): number => {
   return 24 * (((spawnCount - 1) % 6) + 1);
 };
 
+/** Height of the desktop's menu bar (0 when the page has none). */
+const menuBarHeight = (): number =>
+  document.querySelector<HTMLElement>('.menubar')?.offsetHeight ?? 0;
+
+/**
+ * Shows a short desktop notification (top right, under the menu bar) that
+ * fades away by itself — for outcomes no window can report, such as an app
+ * launched from the dock that failed to open.
+ */
+export function notify(text: string): void {
+  const toast = document.createElement('div');
+  toast.className = 'desk-toast';
+  toast.setAttribute('role', 'status');
+  toast.textContent = text;
+  document.body.appendChild(toast);
+  setTimeout(() => toast.classList.add('gone'), 4200);
+  setTimeout(() => toast.remove(), 4700);
+}
+
 /** Whether the user prefers reduced motion (used to skip close animations). */
 const reduceMotion = (): boolean => {
   try {
@@ -70,10 +89,11 @@ export function makeWindowChrome(win: HTMLElement, onClose: () => void): void {
     win.style.transform = 'none';
     win.style.margin = '0';
   };
-  // Clamp (x, y) so a usable part of the title bar stays on screen.
+  // Clamp (x, y) so a usable part of the title bar stays on screen, below the
+  // desktop's menu bar.
   const clamp = (x: number, y: number): [number, number] => [
     Math.min(Math.max(x, 56 - win.offsetWidth), window.innerWidth - 56),
-    Math.min(Math.max(y, 0), window.innerHeight - 40),
+    Math.min(Math.max(y, menuBarHeight()), window.innerHeight - 40),
   ];
 
   let drag: { dx: number; dy: number } | null = null;
@@ -152,13 +172,35 @@ export function makeWindowChrome(win: HTMLElement, onClose: () => void): void {
   );
 }
 
-/** Cascades a freshly-built window from the centered default and opens it on top. */
+/**
+ * Cascades a freshly-built window from the centered default and opens it on
+ * top, kept between the menu bar and the dock: a tall window is moved up — and
+ * shortened if it still does not fit — rather than left under the dock.
+ */
 function placeAndOpen(win: HTMLElement): void {
+  win.style.zIndex = String(raiseZ());
+  document.body.appendChild(win);
+  // On a phone the stylesheet lays every window out full screen: an inline
+  // position would override it.
+  if (matchMedia('(max-width: 640px)').matches) return;
   const off = nextCascadeOffset();
   win.style.left = `calc(50% + ${off}px)`;
   win.style.top = `calc(50% + ${off}px)`;
-  win.style.zIndex = String(raiseZ());
-  document.body.appendChild(win);
+
+  const GAP = 8;
+  const ceiling = menuBarHeight() + GAP;
+  const dock = document.querySelector<HTMLElement>('.dock');
+  const floor = (dock ? dock.getBoundingClientRect().top : window.innerHeight) - GAP;
+  let rect = win.getBoundingClientRect();
+  if (rect.height > floor - ceiling) {
+    win.style.height = `${Math.max(floor - ceiling, 220)}px`;
+    rect = win.getBoundingClientRect();
+  }
+  if (rect.bottom > floor) {
+    const top = Math.max(ceiling, rect.top - (rect.bottom - floor));
+    // The window is centered on its `top` (translate -50%): aim at its middle.
+    win.style.top = `${top + rect.height / 2}px`;
+  }
 }
 
 /**
@@ -215,4 +257,73 @@ export function spawnIframe(rawUrl: string): string | null {
     setTimeout(() => win.remove(), reduceMotion() ? 0 : 260);
   });
   return null;
+}
+
+/** Options of a desktop application window (`ctx.window`). */
+export interface AppWindowOptions {
+  /** Title-bar text. */
+  title: string;
+  /** Extra class on the window, for the app's own styles (e.g. `files-win`). */
+  className?: string;
+  /** Initial size in CSS pixels (clamped to the viewport by the stylesheet). */
+  width?: number;
+  height?: number;
+  /** Called once the window has been closed (red button or `close()`). */
+  onClose?: () => void;
+  /** Asked before the red button closes the window; false keeps it open (unsaved work). */
+  beforeClose?: () => boolean;
+}
+
+/** A desktop application window: the app draws into `body`. */
+export interface AppWindow {
+  win: HTMLElement;
+  body: HTMLElement;
+  setTitle(title: string): void;
+  close(): void;
+}
+
+/**
+ * Opens a stand-alone, draggable application window — the frame of the
+ * desktop apps (`files`, `textedit`…), which fill `body` with their own UI.
+ * Same chrome as the shell and `iframed` windows: drag, raise, minimize,
+ * maximize, resize, close.
+ */
+export function spawnAppWindow(opts: AppWindowOptions): AppWindow {
+  const win = document.createElement('section');
+  win.className = `ssh-win app-win${opts.className ? ` ${opts.className}` : ''}`;
+  // Static, trusted chrome; the title goes in through textContent.
+  win.innerHTML = `
+    <header class="ssh-bar">
+      <span class="ssh-dots">
+        <button type="button" class="ssh-ctl" data-act="close" style="background:#ff5f56" aria-label="Close"></button>
+        <button type="button" class="ssh-ctl" data-act="min" style="background:var(--amber)" aria-label="Minimize"></button>
+        <button type="button" class="ssh-ctl" data-act="max" style="background:var(--green)" aria-label="Maximize / restore"></button>
+      </span>
+      <span class="ssh-title"></span>
+    </header>
+    <div class="ssh-body app-body"></div>
+    <span class="ssh-grip" aria-hidden="true"></span>`;
+  const titleEl = win.querySelector('.ssh-title') as HTMLElement;
+  const body = win.querySelector('.app-body') as HTMLElement;
+  const setTitle = (title: string): void => {
+    titleEl.textContent = title;
+    win.setAttribute('aria-label', title);
+  };
+  setTitle(opts.title);
+  if (opts.width) win.style.width = `${opts.width}px`;
+  if (opts.height) win.style.height = `${opts.height}px`;
+
+  let closed = false;
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    win.classList.add('closed');
+    setTimeout(() => win.remove(), reduceMotion() ? 0 : 260);
+    opts.onClose?.();
+  };
+  placeAndOpen(win);
+  makeWindowChrome(win, () => {
+    if (!opts.beforeClose || opts.beforeClose()) close();
+  });
+  return { win, body, setTitle, close };
 }

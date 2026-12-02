@@ -2,8 +2,9 @@
 import MatrixRain from '../components/MatrixRain.astro';
 import CyberGrid from '../components/CyberGrid.astro';
 import JsonLd from '../components/JsonLd.astro';
-import { site } from '../site.config.ts';
-import { indexedRoutes } from '../lib/content';
+import { site, sameAs } from '../site.config.ts';
+import { indexedRoutes, shortDesc } from '../lib/content';
+import type { Faq } from '../lib/content';
 import '../styles/global.css';
 
 interface Props {
@@ -17,6 +18,12 @@ interface Props {
   noindex?: boolean;
   /** The 404 page: no canonical URL and no WebPage structured data. */
   notFound?: boolean;
+  /** A browser tool on this page — schema.org `WebApplication` (see JsonLd). */
+  app?: { name: string; description: string };
+  /** Question/answer pairs — the page becomes a schema.org `FAQPage`. */
+  faq?: Faq[];
+  /** Path of the page's Markdown twin (`/<slug>.md`), announced to LLMs. */
+  markdown?: string;
 }
 
 const {
@@ -26,6 +33,9 @@ const {
   dateModified,
   noindex = false,
   notFound = false,
+  app,
+  faq,
+  markdown,
 } = Astro.props;
 
 const canonical = new URL(Astro.url.pathname, site.url).href;
@@ -111,8 +121,22 @@ const robots = noindex ? 'noindex, follow' : 'index, follow, max-image-preview:l
       crossorigin
     />
 
+    <!-- rel="me": these profiles are the same person as this site (IndieWeb
+         identity, Mastodon link verification) — the HTML twin of `sameAs`. -->
+    {sameAs.map((url) => <link rel="me" href={url} />)}
+
     <!-- schema.org structured data -->
-    <JsonLd title={title} breadcrumb={breadcrumb} dateModified={dateModified} notFound={notFound} />
+    <JsonLd
+      title={title}
+      breadcrumb={breadcrumb}
+      dateModified={dateModified}
+      notFound={notFound}
+      app={app}
+      faq={faq}
+    />
+    {/* Plain-text map of the site for LLMs and AI answer engines (llmstxt.org). */}
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
+    {markdown && <link rel="alternate" type="text/markdown" href={markdown} />}
 
     <!-- Anti-FOUC: flag JS (reveals the terminal) and apply the saved theme
          before first paint. Green (the default) carries no `data-theme`; any
@@ -160,7 +184,7 @@ const robots = noindex ? 'noindex, follow' : 'index, follow, max-image-preview:l
         <nav class="ns-links" aria-label="Links">
           {
             site.links.map((l) => (
-              <a href={l.url} rel="noopener">
+              <a href={l.url} rel={l.sameAs ? 'me noopener' : 'noopener'}>
                 {l.open ?? new URL(l.url).hostname.replace(/^www\./, '')}
               </a>
             ))
@@ -172,14 +196,14 @@ const robots = noindex ? 'noindex, follow' : 'index, follow, max-image-preview:l
     <!-- Internal-link mesh, derived from the SAME `routes` array that feeds the
          sitemap. The terminal is keyboard-driven (no clickable links), so without
          this every command/document page would be an orphan for crawlers and
-         screen readers. Visually hidden (.sr-only); fully indexable & accessible. -->
+         screen readers. Visually hidden (.sr-only); fully indexable & accessible.
+         Command links read "name — what it does" (documents: their heading), so
+         the anchor text tells engines what each target page is about. -->
     <nav class="sr-only" aria-label="Site map">
       <a href="/">home</a>
       {
         indexedRoutes.map((r) => (
-          <a href={`/${r.slug}/`} title={r.desc}>
-            {r.title}
-          </a>
+          <a href={`/${r.slug}/`}>{r.body ? r.title : `${r.title} — ${shortDesc(r.desc)}`}</a>
         ))
       }
     </nav>

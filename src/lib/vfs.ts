@@ -73,6 +73,20 @@ export interface VfsOptions {
   storage?: StorageLike | null;
   /** localStorage key for the journal. */
   storageKey?: string;
+  /**
+   * Page-wide channel shared by every VFS of the page (one per shell window):
+   * each successful mutation is announced on it as an `fs` event (`detail`:
+   * {@link FsChange}), and the other instances apply it to their own tree, so
+   * a file created in one terminal shows up in the others and in the desktop
+   * apps without a reload. Omit it for an isolated instance (tests).
+   */
+  bus?: EventTarget | null;
+}
+
+/** Payload of a bus `fs` event: the mutation and the VFS that made it. */
+export interface FsChange {
+  op: FsOp;
+  source: object;
 }
 
 /** The shell's view of its filesystem — queries, identity and mutations. */
@@ -121,6 +135,28 @@ export interface Vfs {
   ): string | null;
 }
 
+/**
+ * Drops from a journal the operations a removal of `removed` makes pointless:
+ * everything recorded at or under that path (its creation, its writes, earlier
+ * removals) — the `rm` appended next erases it all anyway. Without this the
+ * journal grows forever: every file ever written, even deleted long ago (or
+ * moved to the Trash and emptied), would keep its full contents in storage.
+ *
+ * One operation reaches outside the removed subtree: `mkdir -p a/b/c` also
+ * creates the parents, which later operations may rely on. It is kept as a
+ * `mkdir -p` of the removed path's parent.
+ */
+export function compactRemoved(journal: FsOp[], removed: string): FsOp[] {
+  const parent = removed.slice(0, removed.lastIndexOf('/'));
+  const out: FsOp[] = [];
+  for (const o of journal) {
+    const under = o.path === removed || o.path.startsWith(`${removed}/`);
+    if (!under) out.push(o);
+    else if (o.op === 'mkdir' && o.p && parent) out.push({ op: 'mkdir', path: parent, p: true });
+  }
+  return out;
+}
+
 /** `localStorage` when reachable, else `null` (SSR / tests / privacy mode). */
 function defaultStorage(): StorageLike | null {
   try {
@@ -145,6 +181,9 @@ export function createVfs(opts: VfsOptions): Vfs {
   const ROOT_HOME = opts.rootHome ?? '/root';
   const FS_KEY = opts.storageKey ?? 'ltsh.fs';
   const storage = opts.storage === undefined ? defaultStorage() : opts.storage;
+  const bus = opts.bus ?? null;
+  /** This instance's identity on the bus (to ignore its own announcements). */
+  const self = {};
 
   /** Current and previous working directories (absolute, normalized). */
   let cwd = HOME;
@@ -456,26 +495,40 @@ export function createVfs(opts: VfsOptions): Vfs {
       // redundant — drop them so repeated saves don't grow the journal unbounded.
       if (op === 'write')
         fsJournal = fsJournal.filter((o) => !(o.op === 'write' && o.path === abs));
+      // A removal erases everything recorded at or under the path: forget it.
+      if (op === 'rm') fsJournal = compactRemoved(fsJournal, abs);
       const entry: FsOp = { op, path: abs };
       if (flags.p) entry.p = true;
       if (flags.r) entry.r = true;
       if (op === 'write') entry.content = flags.content ?? '';
       fsJournal.push(entry);
       saveJournal();
+      bus?.dispatchEvent(new CustomEvent<FsChange>('fs', { detail: { op: entry, source: self } }));
     }
     return null;
   }
 
-  // Replay the persisted journal onto the base tree (rm is forced & idempotent).
-  // A corrupt journal is ignored: the shell starts from the clean base tree.
-  fsJournal = storedJournal() ?? [];
-  for (const o of fsJournal) {
+  /** Applies a journaled op to the in-memory tree only (replay, bus sync). */
+  function applyOp(o: FsOp): void {
     if (o.op === 'mkdir') vfsMkdir(o.path, o.path, !!o.p);
     else if (o.op === 'touch') vfsTouch(o.path, o.path);
     else if (o.op === 'write')
       vfsWrite(o.path, o.path, typeof o.content === 'string' ? o.content : '');
     else vfsRm(o.path, o.path, !!o.r, true);
   }
+
+  // Replay the persisted journal onto the base tree (rm is forced & idempotent).
+  // A corrupt journal is ignored: the shell starts from the clean base tree.
+  fsJournal = storedJournal() ?? [];
+  for (const o of fsJournal) applyOp(o);
+
+  // Mirror the other windows' mutations (already journaled by their author).
+  // Registered now, before any app subscribes, so the tree is up to date by the
+  // time an app's own `fs` listener re-reads it.
+  bus?.addEventListener('fs', (e) => {
+    const change = (e as CustomEvent<FsChange>).detail;
+    if (change && change.source !== self) applyOp(change.op);
+  });
 
   return {
     cwd: () => cwd,

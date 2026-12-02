@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { manForPage, shortDesc } from '../src/lib/content.ts';
+import { faqFromMarkdown, manForPage, shortDesc } from '../src/lib/content.ts';
 
 describe('shortDesc', () => {
   it('drops the examples from a command description', () => {
@@ -22,5 +22,22 @@ describe('manForPage', () => {
   });
   it('leaves a man page without NAME untouched', () => {
     expect(manForPage('# X(1)\n\nbody')).toBe('# X(1)\n\nbody');
+  });
+});
+
+describe('faqFromMarkdown', () => {
+  it('pairs each question heading with its plain-text answer', () => {
+    const md =
+      '# FAQ\n\nIntro.\n\n## Who?\n\nA **bold** [link](https://x.y) answer\nover two lines.\n\n' +
+      '### Where?\n\n- here\n- there\n\n## Not a question\n\nIgnored.';
+    expect(faqFromMarkdown(md)).toEqual([
+      { question: 'Who?', answer: 'A bold link answer over two lines.' },
+      { question: 'Where?', answer: 'here there' },
+    ]);
+  });
+
+  it('needs at least two questions to be a FAQ', () => {
+    expect(faqFromMarkdown('# About\n\n## Why?\n\nBecause.')).toEqual([]);
+    expect(faqFromMarkdown('# About\n\nJust text.')).toEqual([]);
   });
 });

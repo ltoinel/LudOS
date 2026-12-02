@@ -1,15 +1,19 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import Dock from '../components/Dock.astro';
+import MenuBar from '../components/MenuBar.astro';
 import LlmWidget from '../components/LlmWidget.astro';
 import Terminal from '../components/Terminal.astro';
-import { site } from '../site.config.ts';
+import { site, sameAs } from '../site.config.ts';
 import { latestLastmod } from '../lib/content';
+
+const updated = latestLastmod();
 ---
 
-<Layout dateModified={latestLastmod()}>
+<Layout dateModified={updated}>
   <Terminal />
 
+  <MenuBar />
   <Dock />
   <LlmWidget />
 
@@ -25,5 +29,24 @@ import { latestLastmod } from '../lib/content';
     <ul>
       {site.knowsAbout.map((k) => <li>{k}</li>)}
     </ul>
+    <h2>Profiles</h2>
+    <ul>
+      {
+        sameAs.map((url) => (
+          <li>
+            <a href={url} rel="me noopener">
+              {url}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+    {
+      updated && (
+        <p>
+          Last updated: <time datetime={updated}>{updated}</time>
+        </p>
+      )
+    }
   </section>
 </Layout>

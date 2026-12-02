@@ -2,7 +2,6 @@
 name: tree
 desc: list the filesystem as a tree — e.g. tree, tree /
 agent: read
-index: false
 man: |
   # TREE(1)
 

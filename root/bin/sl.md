@@ -2,7 +2,6 @@
 name: sl
 desc: a steam locomotive crosses the terminal — for when you meant ls
 agent: no
-index: false
 demo: sl
 man: |
   # SL(6)

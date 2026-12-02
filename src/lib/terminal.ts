@@ -8,7 +8,7 @@
  *  - `#shell-cfg`      : host, user and the link registry used by `open`.
  *
  * From there it wires up the terminal: command discovery, history, completion,
- * the SSH connection animation, and a draggable / resizable window.
+ * the startup banner, and a draggable / resizable window.
  *
  * All user-facing text is English. `escapeHtml`, `inline` and `format` are exported so the pure
  * rendering logic can be unit-tested without a DOM.
@@ -16,10 +16,18 @@
 
 import { THEMES, applyTheme, currentTheme } from './themes';
 import { escapeHtml } from './html';
-import { createVfs, vdir, type VDir } from './vfs';
-import { raiseZ, nextCascadeOffset, makeWindowChrome, spawnIframe } from './windows';
+import { createVfs, vdir, type FsChange, type VDir, type VfsEntry } from './vfs';
+import {
+  raiseZ,
+  nextCascadeOffset,
+  makeWindowChrome,
+  notify,
+  spawnAppWindow,
+  spawnIframe,
+  type AppWindowOptions,
+} from './windows';
 import { expandAlias, type Stage } from './shell-parse';
-import { createExecutor } from './executor';
+import { createExecutor, type CaptureResult } from './executor';
 import type { CmdDef } from './commands';
 import type { ShellCfg, ShellCtx } from './shell-ctx';
 import { killWorker, listWorkers, spawnWorker } from './workers';
@@ -133,6 +141,66 @@ interface ShellHandle {
   win: HTMLElement;
   /** Runs `line` as if typed; false when the shell is busy. */
   submit: (line: string) => boolean;
+  /** Runs `line` headlessly (no echo, output captured) — app launches. */
+  background: (line: string) => Promise<CaptureResult>;
+  /** Lists a directory of this shell's filesystem (null when unreadable). */
+  list: (path: string) => VfsEntry[] | null;
+}
+
+/**
+ * Page-wide filesystem channel: every shell's VFS announces its mutations here
+ * and mirrors the others' (see `VfsOptions.bus`), and desktop apps subscribe
+ * to it through `ctx.onFsChange` to refresh their view.
+ */
+const fsBus = new EventTarget();
+
+/** Quotes a word for the shell parser (whitespace, `|`, `>` stay literal). */
+const shellQuote = (word: string): string =>
+  /^[\w./~@:+,=-]+$/.test(word) ? word : word.includes("'") ? `"${word}"` : `'${word}'`;
+
+/**
+ * Launches a command headlessly in the main shell window — how the dock's app
+ * tiles and the apps themselves (`ctx.launch`) open `files` / `textedit`
+ * without typing into a terminal or popping it open. Returns false when no
+ * shell is available.
+ */
+export function launchApp(name: string, args: string[] = []): boolean {
+  const shell = mainShell();
+  if (!shell) return false;
+  // No terminal shows this run: surface a failure as a desktop notification.
+  void shell.background([name, ...args].map(shellQuote).join(' ')).then((result) => {
+    if (result.stderr) notify(result.stderr);
+  });
+  return true;
+}
+
+/** The page's main shell window (`#ssh`), which also backs the desktop. */
+const mainShell = (): ShellHandle | undefined =>
+  shells.find((s) => s.win.isConnected && s.win.id === 'ssh') ?? shells[0];
+
+/**
+ * The desktop's read access to the filesystem (dock, menu bar): lists a
+ * directory as the main shell sees it — `~` is the home. Null when the shell
+ * is not ready yet or the path cannot be listed.
+ */
+export function listDir(path: string): VfsEntry[] | null {
+  return mainShell()?.list(path) ?? null;
+}
+
+/** Calls `listener` after any filesystem change on the page; returns the unsubscribe. */
+export function onFsChange(listener: () => void): () => void {
+  const handler = (e: Event): void => {
+    if ((e as CustomEvent<FsChange>).detail) listener();
+  };
+  fsBus.addEventListener('fs', handler);
+  return () => fsBus.removeEventListener('fs', handler);
+}
+
+/** Runs `callback` once the main shell is up (its data loads asynchronously). */
+const readyCallbacks: (() => void)[] = [];
+export function onShellReady(callback: () => void): void {
+  if (shells.length) callback();
+  else readyCallbacks.push(callback);
 }
 
 /** Every initialized shell window, and the one the visitor used last. */
@@ -243,7 +311,7 @@ export function format(text: string): string {
 }
 
 /**
- * Wires a single terminal window and starts its connection sequence. Elements
+ * Wires a single terminal window and starts its startup sequence. Elements
  * are queried *within* `win0` (by class), so several independent windows can
  * coexist on the page. `allowDeepLink` lets the first window open the URL's
  * command/document on load; spawned windows always play the full boot + motd.
@@ -279,6 +347,10 @@ export function initTerminal(win0: HTMLElement | null, allowDeepLink = true): vo
   // The host is dynamic: the domain actually serving the page (a mirror, a
   // preview deploy, localhost in dev), falling back to the configured one.
   if (typeof location !== 'undefined' && location.hostname) cfg.host = location.hostname;
+  // The title bar reads like a local terminal emulator's (`user@host: ~`): show
+  // the serving host there too.
+  const title = win0.querySelector('.ssh-title');
+  if (title) title.textContent = `${cfg.user}@${cfg.host}: ~`;
 
   /** Coarse pointer (touch) — used to skip auto-focus that would pop the keyboard. */
   const isTouch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
@@ -289,7 +361,7 @@ export function initTerminal(win0: HTMLElement | null, allowDeepLink = true): vo
   // time and injected as #shell-fs (commands under /bin, documents under HOME).
   // Path resolution, identity (`su` / `exit`) and persisted mutations all live
   // in `vfs` (see ./vfs.ts), which is unit-tested on its own.
-  const vfs = createVfs({ root: readJSON<VDir>('shell-fs', vdir()), home: cfg.home });
+  const vfs = createVfs({ root: readJSON<VDir>('shell-fs', vdir()), home: cfg.home, bus: fsBus });
 
   /* ----------------------------- prompt ----------------------------- */
 
@@ -438,7 +510,7 @@ export function initTerminal(win0: HTMLElement | null, allowDeepLink = true): vo
     append(`<div class="ln" style="color:#ff6b6b">${escapeHtml(text)}</div>`);
   }
 
-  /** Prints a dim "system" line (escaped, no markdown) — used by the SSH banner. */
+  /** Prints a dim "system" line (escaped, no markdown) — used by the startup banner. */
   function sysLine(text: string): void {
     append(`<div class="ln comment">${escapeHtml(text)}</div>`, 'reveal-line is-in');
   }
@@ -569,6 +641,11 @@ export function initTerminal(win0: HTMLElement | null, allowDeepLink = true): vo
       // Opens an in-page window framing `url` (the `iframed` command); returns
       // an error string for a bad URL, or null on success.
       iframe: (url: string) => spawnIframe(url),
+      // Desktop apps: an application window to draw into, a headless launcher
+      // for another app, and a subscription to every filesystem change.
+      window: (opts: AppWindowOptions) => spawnAppWindow(opts),
+      launch: (name: string, a: string[] = []) => launchApp(name, a),
+      onFsChange: (listener: () => void) => onFsChange(listener),
       // Display themes (CRT phosphor palettes). `theme` applies one (green clears
       // the attribute); `themes`/`currentTheme` let the `theme` command list and cycle.
       theme: (name: string) => applyTheme(name),
@@ -961,8 +1038,8 @@ export function initTerminal(win0: HTMLElement | null, allowDeepLink = true): vo
   /* ------------------------- connection ----------------------------- */
 
   /**
-   * Resets the screen, runs the `boot` command (the SSH connection animation,
-   * authored in `root/bin/boot.md`), then — for a deep link such as
+   * Resets the screen, runs the `boot` command (the startup banner, authored
+   * in `root/bin/boot.md`), then — for a deep link such as
    * `/whoami` — runs the command named in the URL path. Finally hands control
    * back to the visitor.
    */
@@ -983,12 +1060,12 @@ export function initTerminal(win0: HTMLElement | null, allowDeepLink = true): vo
     win.classList.remove('closed');
 
     // A deep link (e.g. /cal, reached from the sitemap or a search result)
-    // skips the SSH boot animation. A command page runs the command's `demo`
+    // skips the startup banner. A command page runs the command's `demo`
     // line when it has one (the tool at work: a calendar, a password…), and
     // otherwise opens its manual (`man <command>`), so the visitor sees what it
     // does before running it; a document deep link renders the file directly.
-    // The home page (no slug) — and every spawned window — plays the full
-    // connection sequence + motd.
+    // The home page (no slug) — and every spawned window — plays the startup
+    // banner (motd).
     const slug = allowDeepLink ? location.pathname.replace(/^\/+|\/+$/g, '') : '';
     const isCommand = Boolean(slug && commands[slug]);
     const isDeepLink = isCommand || Boolean(slug && resolveFile(slug));
@@ -1047,8 +1124,11 @@ export function initTerminal(win0: HTMLElement | null, allowDeepLink = true): vo
       void runTyped(line);
       return true;
     },
+    background: (line) => executor.capture(line),
+    list: (path) => vfs.listPath(path).entries ?? null,
   };
   shells.push(handle);
+  for (const callback of readyCallbacks.splice(0)) callback();
   activeShell ??= handle;
   const markActive = (): void => {
     activeShell = handle;

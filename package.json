@@ -38,11 +38,9 @@
     "postbuild": "node scripts/keep-assets.ts restore"
   },
   "dependencies": {
-    "@iconify-json/lucide": "^1.2.159",
     "@mlc-ai/web-llm": "^0.2.89",
     "@tailwindcss/vite": "^4.3.5",
     "astro": "^7.4.13",
-    "astro-icon": "^1.2.0",
     "tailwindcss": "^4.1.0"
   },
   "devDependencies": {

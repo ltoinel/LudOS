@@ -20,10 +20,11 @@ import type {
 import type { Theme } from './themes';
 import type { WorkerInfo } from './workers';
 import type { VfsEntry } from './vfs';
+import type { AppWindow, AppWindowOptions } from './windows';
 
 /** Configuration injected via `#shell-cfg`. */
 export interface ShellCfg {
-  /** Host shown in prompts and the SSH animation. */
+  /** Host shown in prompts and the title bar. */
   host: string;
   /** User name shown in the prompt as `user@host` (e.g. `guest`). */
   user: string;
@@ -136,6 +137,16 @@ export interface ShellCtx {
   open(url: string): Window | null;
   /** Opens an in-page iframe window; error string or null. */
   iframe(url: string): string | null;
+  /* ---- desktop apps ---- */
+  /** Opens a draggable application window; the app draws into its `body`. */
+  window(opts: AppWindowOptions): AppWindow;
+  /** Launches a command headlessly in the main shell (e.g. `files`, `textedit`). */
+  launch(name: string, args?: string[]): boolean;
+  /**
+   * Calls `listener` after any filesystem change, from any window of the page;
+   * returns the unsubscribe function (call it when the app window closes).
+   */
+  onFsChange(listener: () => void): () => void;
   theme(name: string): Theme;
   themes: readonly Theme[];
   currentTheme(): Theme;

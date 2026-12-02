@@ -18,7 +18,7 @@ import { validateCommands } from './commands.ts';
 import type { CmdDef } from './commands.ts';
 import { escapeHtml, isSafeHref } from './html.ts';
 import type { VDir, VFile, VNode } from './vfs.ts';
-import { site, siteHost } from '../site.config.ts';
+import { sameAs, site, siteHost } from '../site.config.ts';
 import pkg from '../../package.json';
 
 export type { CmdDef, VDir, VFile, VNode };
@@ -134,7 +134,7 @@ const homeNode = site.shell.home
     tree as VNode,
   );
 const homeDir = homeNode?.type === 'dir' ? homeNode : undefined;
-const homeDocs: { name: string; content: string }[] =
+export const homeDocs: { name: string; content: string }[] =
   homeDir?.type === 'dir'
     ? Object.entries(homeDir.children)
         .filter(([n, node]) => n.endsWith('.md') && node.type === 'file')
@@ -170,6 +170,8 @@ function metaFromMarkdown(md: string, slug: string): { title: string; desc: stri
 // or backtick inside a URL can't be mistaken for emphasis/code; then code, then
 // bold before italic (so `**x**` isn't eaten by the single-`*` rule). A link
 // with an unsafe scheme (`javascript:`, …) keeps only its text.
+// Links to the owner's own profiles also carry rel="me" (see Layout.astro).
+const ownProfiles = new Set(sameAs);
 const inlineMd = (s: string): string => {
   // Finished links wait behind a NUL-delimited placeholder while the other
   // rules run, so nothing can rewrite the inside of an `href`.
@@ -178,7 +180,7 @@ const inlineMd = (s: string): string => {
     escapeHtml(s.replaceAll('\u0000', ''))
       .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, text: string, url: string) =>
         isSafeHref(url)
-          ? `\u0000${links.push(`<a href="${url}" rel="noopener">${text}</a>`) - 1}\u0000`
+          ? `\u0000${links.push(`<a href="${url}" rel="${ownProfiles.has(url) ? 'me noopener' : 'noopener'}">${text}</a>`) - 1}\u0000`
           : text,
       )
       .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -287,6 +289,48 @@ export interface Route {
   noindex?: boolean;
   /** Page `<title>` for search engines, when it should differ from `title`. */
   seoTitle?: string;
+  /**
+   * A tool people search for (the command sets `seo_title`): described as a
+   * schema.org `WebApplication` in the page's structured data.
+   */
+  tool?: boolean;
+  /** Question/answer pairs of a FAQ document (schema.org `FAQPage`), if any. */
+  faq?: Faq[];
+}
+
+/** One FAQ entry: a question heading and its answer as plain text. */
+export interface Faq {
+  question: string;
+  answer: string;
+}
+
+/** Markdown flattened to one line of plain text (links keep their text). */
+const plainText = (md: string): string =>
+  md
+    .split('\n')
+    .map((l) => l.trim().replace(/^[-*]\s+/, ''))
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_`>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * A document's FAQ: every `##`/`###` heading that ends with `?` is a question,
+ * answered by the text up to the next heading. Fewer than two questions is no
+ * FAQ (an `about` page with one rhetorical heading must not become a FAQPage).
+ */
+export function faqFromMarkdown(md: string): Faq[] {
+  const faq: Faq[] = [];
+  const sections = md.split(/^#{2,3}\s+/m).slice(1);
+  for (const section of sections) {
+    const [heading, ...rest] = section.split('\n');
+    const question = heading.trim();
+    const answer = plainText(rest.join('\n'));
+    if (question.endsWith('?') && answer) faq.push({ question, answer });
+  }
+  return faq.length >= 2 ? faq : [];
 }
 
 /**
@@ -325,10 +369,17 @@ export const routes: Route[] = [
       noindex: c.index === false, // thin page: reachable, but not indexed
       // Worded like a search ("QR code generator — …"), else "qr — render …".
       seoTitle: c.seoTitle || (c.desc ? `${c.name} — ${shortDesc(c.desc)}` : undefined),
+      tool: Boolean(c.seoTitle),
     })),
   ...homeDocs.map(({ name, content }) => {
     const slug = name.replace(/\.md$/, '');
-    return { slug, ...metaFromMarkdown(content, slug), body: manToHtml(content) };
+    const faq = faqFromMarkdown(content);
+    return {
+      slug,
+      ...metaFromMarkdown(content, slug),
+      body: manToHtml(content),
+      ...(faq.length ? { faq } : {}),
+    };
   }),
 ];
 

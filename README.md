@@ -6,15 +6,20 @@ Personal portal — **[Astro](https://astro.build) + [Tailwind CSS](https://tail
 Static site, **terminal / phosphor aesthetic**, zero framework JS. Config-driven and reusable: every site-specific
 value (host, identity, links) lives in **`src/site.config.ts`**.
 
-![LudOS: the SSH session to ludovic.toinel.com, right after the boot banner](docs/screenshot.png)
+![LudOS desktop: the terminal after its startup banner, the Files and Assistant windows, the menu bar and the dock](docs/screenshot.png)
 
 **Design**: a draggable, resizable terminal window over a desktop. Seven CRT
 themes (`green` with a "Matrix" digital-rain background, `amber`, `ice`,
 `synthwave`, `cyberpunk` with an animated neon-grid background, `white`, `red`)
-and switchable wallpapers. A bottom dock gives one-click access to `help` (a
-clickable command palette), the local AI agent (**ask AI**), a new shell window,
-the theme / wallpaper switchers, fullscreen and the source code (**fork me on
-GitHub**). Fonts **VT323** (CRT display) and
+and switchable wallpapers. A macOS-style dock (frosted glass, magnification,
+running-app dots) opens the desktop apps — **Files** (a file manager over the
+shell's filesystem), **Terminal**, **TextEdit** (a text editor with a
+Markdown preview) and **Assistant** (a chat window on the local LLM) — and
+gives one-click access to `help` (a clickable command palette), the theme /
+wallpaper switchers, fullscreen, the source code (**fork me on GitHub**) and,
+past a separator, the **Trash** (its icon fills up when it holds something). A
+menu bar across the top carries the system menu, the name of the app in front
+and the clock. Fonts **VT323** (CRT display) and
 **IBM Plex Mono** (body). Effects: scanlines, grain, vignette, phosphor glow,
 blinking cursor — all disabled under `prefers-reduced-motion`.
 
@@ -65,6 +70,8 @@ public_html/
 │   ├── pages/index.astro     ← home page (terminal + dock)
 │   ├── pages/[command].astro ← one static page per command/document (deep links)
 │   ├── pages/sitemap.xml.ts  ← generated sitemap
+│   ├── pages/llms.txt.ts     ← generated llms.txt (+ llms-full.txt) for LLMs
+│   ├── pages/[command].md.ts ← Markdown twin of every page (/about.md…) for LLMs
 │   ├── pages/sw.js.ts        ← service worker, generated (content-derived cache version)
 │   ├── pages/shell-*.json.ts ← externalised FS tree + command registry (fetched once)
 │   ├── layouts/Layout.astro  ← <head>, SEO, Open Graph, theme, fonts, SW + update toast
@@ -82,7 +89,7 @@ public_html/
 │   └── styles/global.css     ← Tailwind + terminal themes (CSS variables, CRT effects)
 ├── root/                     ← ⭐ THE FAKE FILESYSTEM (a real on-disk directory tree)
 │   ├── bin/                  ← one command = one markdown (frontmatter + optional js)
-│   ├── home/guest/           ← visitor's ~ : docs browsed via ls/cat (about/projects/contact)
+│   ├── home/guest/           ← visitor's ~ : docs browsed via ls/cat (about/projects/contact/faq)
 │   └── etc/, var/, usr/, …   ← explorable "decor" directories
 ├── server/                   ← `msg` email relay (Node, zero dependencies)
 ├── public/                   ← served as-is (icons, fonts, OG image)
@@ -100,11 +107,14 @@ public_html/
   (each entry feeds the `open` command, the schema.org `sameAs`, or both).
 - **Browsed content** → the **`root/`** tree (see "Interactive shell").
 
-The dock tiles are components in `src/components/`. **help** and **ask AI** run
-`help` / `denree` in the shell window the visitor used last, through
-`runCommandLine()` (`src/lib/terminal.ts`); `help` lists every command and file
-as clickable links. The **fork me on GitHub** tile links to `site.sourceUrl`
-(set it to an empty string to hide it). The dock buttons use [astro-icon](https://www.astroicon.dev/) with the `lucide` set.
+The dock tiles are components in `src/components/`. The app tiles
+(`AppButton.astro`: Files, TextEdit, Assistant, Trash) launch their command
+headlessly through `launchApp()` — no terminal involved; a failure shows as a
+desktop notification — and show a dot while one of the app's windows is open.
+**help** runs `help` in the shell window the visitor used last, through
+`runCommandLine()` (`src/lib/terminal.ts`); it lists every command and file
+as clickable links. The menu bar is `MenuBar.astro`. The **fork me on GitHub** tile links to `site.sourceUrl`
+(set it to an empty string to hide it). The dock icons are inline SVG glyphs drawn in `DockIcon.astro`.
 
 ## Reusing this portal
 
@@ -128,20 +138,34 @@ as clickable links. The **fork me on GitHub** tile links to `site.sourceUrl`
 
 ## Interactive shell
 
-On load, the portal simulates an **SSH connection** to the configured host
-(`shell.host` in `src/site.config.ts`) and prints the message of the day
-(`motd`), then hands over control. The visitor then types commands to explore
+On load, the portal opens like a **local terminal**: the title bar reads
+`user@host: ~` and the shell prints the message of the day (`motd`), then
+hands over control. The visitor then types commands to explore
 the content. The window is **draggable** (grab the title bar), **resizable**
 (handle at the bottom right) and has close / minimize / maximize buttons
-(double-click the bar to maximize); the dock's **+** opens more shell windows.
+(double-click the bar to maximize); the dock's **Terminal** opens more shell windows.
+
+**Desktop apps.** `files [dir]` opens the file manager and `textedit [file]`
+the editor, each in its own window (from a terminal or the dock). Deleting
+from the file manager moves the item to the **Trash** — `~/.local/share/Trash`,
+freedesktop.org layout (`files/` + `info/*.trashinfo`) — where it can be
+restored or erased for good (`files trash`); `rm` stays immediate, as on a
+real system. A right-click in the file manager opens a context menu (open,
+rename, duplicate, move to trash, new folder / file). `assistant [question]`
+opens a chat window on the local model (WebLLM): it asks before the download,
+streams its answers and knows the home documents. Every window shares one
+live filesystem: a file created in any terminal shows up at once in the others
+and in the apps. Its change journal (localStorage) is compacted on every
+removal, so deleted files — emptied trash included — stop taking up storage.
 
 **The content lives in the `root/` tree (= the fake filesystem):**
 
 - **`root/home/<user>/`** (the `shell.user`, e.g. `guest`) = the visitor's `~`
   directory: documents browsed with `ls` / `cat` (`about.md`, `projects.md`,
-  `contact.md`). To **add a document**, create `root/home/<user>/my-file.md`: it
+  `contact.md`, `faq.md`). To **add a document**, create `root/home/<user>/my-file.md`: it
   becomes reachable via `cat my-file.md` (or just `my-file`), shows up in `ls` and
-  gets its own `/my-file` page.
+  gets its own `/my-file` page. A document with at least two `##` headings ending
+  in `?` is a FAQ: its page is also marked up as a schema.org `FAQPage`.
 
 - **`root/bin/`** = **one command = one markdown**; the build (`content.ts`)
   discovers commands automatically by listing this directory (they also appear
@@ -181,6 +205,10 @@ the content. The window is **draggable** (grab the title bar), **resizable**
     `append` (trusted HTML), `escape`, `clear`, `sleep`, `type`;
   - filesystem: `cwd`, `cwdLabel`, `cd`, `list`, `read`, `fileList`, `resolveFile`,
     and the persisted mutations `mkdir`, `touch`, `write`, `rm`;
+  - desktop apps: `window({ title, className, width, height, beforeClose, onClose })`
+    (an application window to draw into), `launch(name, args)` (start another
+    app headlessly), `onFsChange(listener)` (filesystem changes from any window;
+    returns the unsubscribe function);
   - session & windows: `open`, `iframe`, `theme`/`themes`/`currentTheme`, `su`,
     `exit`, `close`, `exec`, `capture(line)` (run a command line headlessly and get
     its output);
@@ -264,8 +292,8 @@ This terminal can be used as an **on-screen prop** in films, series, ads or
 video games — the "hacker at work" or "mainframe console" screen — and it is
 built to be easy to stage:
 
-- **Looks the part**: a real, responsive shell with a believable SSH boot
-  sequence, typewriter output and CRT effects (scanlines, glow, grain). Seven
+- **Looks the part**: a real, responsive shell with a believable startup
+  banner, typewriter output and CRT effects (scanlines, glow, grain). Seven
   color themes match the grading of a scene: green Matrix rain, amber, ice,
   synthwave, cyberpunk neon grid, white, red.
 - **Actually works**: everything on screen is real and repeatable take after

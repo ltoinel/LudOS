@@ -1,21 +1,21 @@
 ---
 // "Fork me on GitHub" as a dock tile: links to the portal's source repository
 // (`site.sourceUrl`); hidden when that setting is empty.
-import { Icon } from 'astro-icon/components';
+import DockIcon from './DockIcon.astro';
 import { site } from '../site.config.ts';
 ---
 
 {
   site.sourceUrl && (
     <a
-      class="dock-item"
+      class="dock-item tint-fork"
       href={site.sourceUrl}
       target="_blank"
       rel="noopener"
       aria-label="Fork me on GitHub — the source code of this terminal"
     >
-      <Icon name="lucide:github" />
-      <span class="dock-label">fork me</span>
+      <DockIcon name="github" />
+      <span class="dock-label">Fork me</span>
     </a>
   )
 }

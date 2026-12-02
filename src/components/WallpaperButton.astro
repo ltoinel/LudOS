@@ -1,15 +1,15 @@
 ---
-import { Icon } from 'astro-icon/components';
+import DockIcon from './DockIcon.astro';
 ---
 
 <button
   id="wallpaper-toggle"
   type="button"
   aria-label="Change the wallpaper (Unsplash photos)"
-  class="dock-item needs-js"
+  class="dock-item needs-js tint-wall"
 >
-  <Icon name="lucide:image" />
-  <span class="dock-label">wall</span>
+  <DockIcon name="wallpaper" />
+  <span class="dock-label">Wallpaper</span>
 </button>
 
 <script>

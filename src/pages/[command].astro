@@ -1,6 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import Dock from '../components/Dock.astro';
+import MenuBar from '../components/MenuBar.astro';
 import LlmWidget from '../components/LlmWidget.astro';
 import Terminal from '../components/Terminal.astro';
 import {
@@ -10,7 +11,9 @@ import {
   manToHtml,
   manMetaDescription,
   lastmod,
+  shortDesc,
 } from '../lib/content';
+import type { Faq } from '../lib/content';
 import { site, siteHost } from '../site.config.ts';
 
 // One static page per deep-linkable command / document. The command's manual
@@ -39,6 +42,8 @@ export function getStaticPaths() {
         manDesc: man ? manMetaDescription(man) : '',
         dateModified: lastmod(r.slug),
         noindex: Boolean(r.noindex),
+        tool: Boolean(r.tool),
+        faq: r.faq,
       },
     };
   });
@@ -61,8 +66,13 @@ interface Props {
   dateModified: string | null;
   /** Thin page kept out of search engines (`index: false`). */
   noindex: boolean;
+  /** A searched-for tool (`seo_title` set): typed as a schema.org WebApplication. */
+  tool: boolean;
+  /** The document's question/answer pairs (schema.org FAQPage), if it is a FAQ. */
+  faq?: Faq[];
 }
-const { label, seoTitle, desc, manHtml, typed, manDesc, dateModified, noindex } = Astro.props;
+const { label, seoTitle, desc, manHtml, typed, manDesc, dateModified, noindex, tool, faq } =
+  Astro.props;
 
 // <title> seeds from the route title. The meta description prefers the richer
 // man DESCRIPTION; otherwise the short route desc plus a context suffix (kept
@@ -83,6 +93,9 @@ const description = manDesc || fallback;
   breadcrumb={label}
   dateModified={dateModified}
   {noindex}
+  app={tool ? { name: label, description: shortDesc(desc) } : undefined}
+  markdown={noindex ? undefined : `/${Astro.params.command}.md`}
+  {faq}
 >
   {
     /* Visible breadcrumb — the same trail as the BreadcrumbList JSON-LD, which
@@ -94,8 +107,11 @@ const description = manDesc || fallback;
     <span aria-current="page">{label}</span>
   </nav>
 
-  <Terminal prerender={manHtml ? { command: typed, html: manHtml } : undefined} />
+  <Terminal
+    prerender={manHtml ? { command: typed, html: manHtml, updated: dateModified } : undefined}
+  />
 
+  <MenuBar />
   <Dock />
   <LlmWidget />
 </Layout>
@@ -103,7 +119,7 @@ const description = manDesc || fallback;
 <style>
   .crumbs {
     position: fixed;
-    top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
+    top: calc(env(safe-area-inset-top, 0px) + var(--menubar-h, 0px) + 0.6rem);
     left: 1rem;
     z-index: 30;
     font-family: var(--font-mono);
